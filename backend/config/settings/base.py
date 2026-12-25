@@ -30,10 +30,12 @@ THIRD_PARTY_APPS = [
 ]
 
 LOCAL_APPS = [
-    # We will register Tiradar apps here starting in Milestone 1.3
+    "apps.accounts",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
+
+AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
