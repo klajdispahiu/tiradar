@@ -169,5 +169,13 @@ class Report(models.Model):
             and timezone.now() < self.expires_at
         )
 
+    @property
+    def latitude(self) -> float:
+        return self.location.y
+
+    @property
+    def longitude(self) -> float:
+        return self.location.x
+
     def __str__(self) -> str:
         return f"[{self.status}] {self.title}"
