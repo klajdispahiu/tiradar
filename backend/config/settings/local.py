@@ -11,3 +11,5 @@ SPECTACULAR_SETTINGS = {
     **SPECTACULAR_SETTINGS,  # noqa: F405
     "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
 }
+
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
