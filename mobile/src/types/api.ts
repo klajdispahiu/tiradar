@@ -24,4 +24,26 @@ export interface AuthTokens {
   refresh: string;
 }
 
+export interface LoginPayload {
+  username: string;
+  password: string;
+}
+
+export interface RegisterPayload {
+  username: string;
+  email: string;
+  password: string;
+  password_confirm: string;
+}
+
+export interface CurrentUser {
+  id: string;
+  username: string;
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  is_staff?: boolean;
+  [key: string]: unknown;
+}
+
 export type HealthPayload = Record<string, unknown>;
