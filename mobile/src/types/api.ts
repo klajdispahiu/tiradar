@@ -47,3 +47,31 @@ export interface CurrentUser {
 }
 
 export type HealthPayload = Record<string, unknown>;
+
+export interface MapReportPin {
+  id: string;
+  title: string;
+  category_slug: string;
+  category_name: string;
+  category_icon: string;
+  category_color: string;
+  neighborhood_name: string | null;
+  latitude: number;
+  longitude: number;
+  severity: string;
+  status: string;
+  confirmation_count: number;
+  confidence_score: number;
+  is_fresh: boolean;
+  distance_meters: number | null;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface MapReportQueryParams {
+  lat?: number;
+  lon?: number;
+  radius?: number;
+  category?: string;
+  include_resolved?: boolean;
+}

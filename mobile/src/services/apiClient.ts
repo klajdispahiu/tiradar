@@ -4,6 +4,8 @@ import type {
   CurrentUser,
   HealthPayload,
   LoginPayload,
+  MapReportPin,
+  MapReportQueryParams,
   Neighborhood,
   RegisterPayload,
   ReportCategory,
@@ -197,4 +199,16 @@ export const api = {
     apiRequest<CurrentUser>("/api/auth/me/", {
       requiresAuth: true,
     }),
+
+    getMapReports: (params: MapReportQueryParams = {}) => {
+    const query = Object.entries(params)
+      .filter(([, value]) => value !== undefined && value !== "")
+      .map(
+        ([key, value]) =>
+          `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`
+      )
+      .join("&");
+    const path = query ? `/api/map/reports/?${query}` : "/api/map/reports/";
+    return apiRequest<MapReportPin[]>(path);
+  },
 };
