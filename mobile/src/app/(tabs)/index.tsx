@@ -1,4 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
+import * as Location from "expo-location";
+import { useFocusEffect, useRouter } from "expo-router";
 import { ComponentProps, useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -22,8 +24,13 @@ import type { MapReportPin, ReportCategory } from "../../types/api";
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
+interface LatLng {
+  latitude: number;
+  longitude: number;
+}
+
 // Skanderbeg Square, Tirana
-const TIRANA_CENTER = {
+const TIRANA_CENTER: LatLng = {
   latitude: 41.3275,
   longitude: 19.8187,
 };
@@ -35,6 +42,19 @@ const INITIAL_REGION: Region = {
 };
 
 const RADIUS_OPTIONS = [1000, 3000, 5000, 10000] as const;
+
+function distanceBetweenMeters(a: LatLng, b: LatLng): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLon = toRad(b.longitude - a.longitude);
+  const lat1 = toRad(a.latitude);
+  const lat2 = toRad(b.latitude);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
 
 function getCategoryIcon(slug: string): IoniconName {
   if (slug.includes("road") || slug.includes("hazard")) return "warning";
@@ -78,12 +98,17 @@ function getStatusColors(status: string): { bg: string; text: string } {
 }
 
 export default function MapScreen() {
+  const router = useRouter();
   const mapRef = useRef<MapView | null>(null);
 
   const [categories, setCategories] = useState<ReportCategory[]>([]);
   const [pins, setPins] = useState<MapReportPin[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [radiusMeters, setRadiusMeters] = useState<number>(5000);
+  const [searchCenter, setSearchCenter] = useState<LatLng>(TIRANA_CENTER);
+  const [mapCenter, setMapCenter] = useState<LatLng>(TIRANA_CENTER);
+  const [locationGranted, setLocationGranted] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [selectedPin, setSelectedPin] = useState<MapReportPin | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -93,8 +118,17 @@ export default function MapScreen() {
       .getCategories()
       .then(setCategories)
       .catch(() => {
-        // Non-blocking: pins query below surfaces connectivity errors clearly
+        // Non-blocking: pins request surfaces connectivity errors clearly
       });
+
+    // Silently check if permission was already granted earlier (shows blue dot)
+    Location.getForegroundPermissionsAsync()
+      .then(({ status }) => {
+        if (status === "granted") {
+          setLocationGranted(true);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const fetchPins = useCallback(async () => {
@@ -102,8 +136,8 @@ export default function MapScreen() {
     setError(null);
     try {
       const data = await api.getMapReports({
-        lat: TIRANA_CENTER.latitude,
-        lon: TIRANA_CENTER.longitude,
+        lat: searchCenter.latitude,
+        lon: searchCenter.longitude,
         radius: radiusMeters,
         category: selectedCategory ?? undefined,
       });
@@ -118,11 +152,14 @@ export default function MapScreen() {
     } finally {
       setLoading(false);
     }
-  }, [radiusMeters, selectedCategory]);
+  }, [radiusMeters, searchCenter, selectedCategory]);
 
-  useEffect(() => {
-    fetchPins();
-  }, [fetchPins]);
+  // Refreshes on initial load, filter/area changes, AND returning from /report/[id]
+  useFocusEffect(
+    useCallback(() => {
+      fetchPins();
+    }, [fetchPins])
+  );
 
   const handleMapPress = (event: MapPressEvent) => {
     if (event.nativeEvent.action !== "marker-press") {
@@ -130,10 +167,59 @@ export default function MapScreen() {
     }
   };
 
-  const handleRecenter = () => {
-    mapRef.current?.animateToRegion(INITIAL_REGION, 450);
+  const handleRegionChangeComplete = (region: Region) => {
+    setMapCenter({
+      latitude: region.latitude,
+      longitude: region.longitude,
+    });
   };
 
+  const handleSearchThisArea = () => {
+    setSearchCenter(mapCenter);
+  };
+
+  const handleLocateMe = async () => {
+    setLocating(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== "granted") {
+        Alert.alert(
+          "Location access needed",
+          "Enable location permission in iOS Settings to center Tiradar on your GPS position. You can still pan anywhere in Tirana manually."
+        );
+        return;
+      }
+
+      setLocationGranted(true);
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const userCenter: LatLng = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      };
+      setSearchCenter(userCenter);
+      setMapCenter(userCenter);
+      mapRef.current?.animateToRegion(
+        {
+          ...userCenter,
+          latitudeDelta: 0.03,
+          longitudeDelta: 0.03,
+        },
+        500
+      );
+    } catch {
+      Alert.alert(
+        "GPS unavailable",
+        "Could not read your current location right now. Please try again."
+      );
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const showSearchHere =
+    distanceBetweenMeters(searchCenter, mapCenter) > 300;
   const statusColors = selectedPin
     ? getStatusColors(selectedPin.status)
     : null;
@@ -144,12 +230,14 @@ export default function MapScreen() {
         ref={mapRef}
         style={StyleSheet.absoluteFill}
         initialRegion={INITIAL_REGION}
+        showsUserLocation={locationGranted}
         showsCompass
         showsScale
         onPress={handleMapPress}
+        onRegionChangeComplete={handleRegionChangeComplete}
       >
         <Circle
-          center={TIRANA_CENTER}
+          center={searchCenter}
           radius={radiusMeters}
           fillColor="rgba(15, 118, 110, 0.07)"
           strokeColor="rgba(15, 118, 110, 0.45)"
@@ -192,7 +280,7 @@ export default function MapScreen() {
         })}
       </MapView>
 
-      {/* Top overlay: category filter chips + radius controls */}
+      {/* Top overlay: category filter chips, radius controls, and Search This Area */}
       <View style={styles.topOverlay} pointerEvents="box-none">
         <ScrollView
           horizontal
@@ -279,6 +367,16 @@ export default function MapScreen() {
           </ScrollView>
         </View>
 
+        {showSearchHere ? (
+          <Pressable
+            style={styles.searchHereButton}
+            onPress={handleSearchThisArea}
+          >
+            <Ionicons name="search" size={14} color="#FFFFFF" />
+            <Text style={styles.searchHereText}>Search this area</Text>
+          </Pressable>
+        ) : null}
+
         {error ? (
           <View style={styles.errorBanner}>
             <Text style={styles.errorText} numberOfLines={2}>
@@ -295,7 +393,7 @@ export default function MapScreen() {
       <View
         style={[
           styles.fabStack,
-          { bottom: selectedPin ? 210 : Spacing.lg },
+          { bottom: selectedPin ? 215 : Spacing.lg },
         ]}
       >
         <Pressable
@@ -307,10 +405,15 @@ export default function MapScreen() {
         </Pressable>
         <Pressable
           style={styles.fab}
-          onPress={handleRecenter}
-          accessibilityLabel="Recenter on Skanderbeg Square"
+          onPress={handleLocateMe}
+          disabled={locating}
+          accessibilityLabel="Center on my GPS location"
         >
-          <Ionicons name="locate" size={20} color={Colors.primary} />
+          {locating ? (
+            <ActivityIndicator size="small" color={Colors.primary} />
+          ) : (
+            <Ionicons name="locate" size={20} color={Colors.primary} />
+          )}
         </Pressable>
       </View>
 
@@ -392,10 +495,10 @@ export default function MapScreen() {
           <Pressable
             style={styles.detailsButton}
             onPress={() =>
-              Alert.alert(
-                selectedPin.title,
-                "Full report detail & verification screen is coming next in Milestone 3.2!"
-              )
+              router.push({
+                pathname: "/report/[id]",
+                params: { id: selectedPin.id },
+              })
             }
           >
             <Text style={styles.detailsButtonText}>View Details</Text>
@@ -516,6 +619,25 @@ const styles = StyleSheet.create({
   },
   radiusTextActive: {
     color: "#FFFFFF",
+  },
+  searchHereButton: {
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: Colors.text,
+    borderRadius: Radius.pill,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    shadowColor: "#000",
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  searchHereText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
   },
   errorBanner: {
     marginHorizontal: Spacing.md,

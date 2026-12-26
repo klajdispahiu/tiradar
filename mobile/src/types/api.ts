@@ -75,3 +75,26 @@ export interface MapReportQueryParams {
   category?: string;
   include_resolved?: boolean;
 }
+
+export interface ReportDetail {
+  id: string;
+  reporter_username: string;
+  category: ReportCategory;
+  neighborhood: Neighborhood | null;
+  title: string;
+  description: string;
+  latitude: number;
+  longitude: number;
+  address_label: string;
+  severity: string;
+  status: string;
+  confirmation_count: number;
+  dispute_count: number;
+  confidence_score: number;
+  is_crowdsourced: boolean;
+  is_fresh: boolean;
+  expires_at: string;
+  last_confirmed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

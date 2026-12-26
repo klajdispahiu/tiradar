@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "../config/env";
 import type {
+  ReportDetail,
   AuthTokens,
   CurrentUser,
   HealthPayload,
@@ -211,4 +212,13 @@ export const api = {
     const path = query ? `/api/map/reports/?${query}` : "/api/map/reports/";
     return apiRequest<MapReportPin[]>(path);
   },
+
+  getReportDetail: (id: string) =>
+    apiRequest<ReportDetail>(`/api/reports/${encodeURIComponent(id)}/`),
+
+  deleteReport: (id: string) =>
+    apiRequest<void>(`/api/reports/${encodeURIComponent(id)}/`, {
+      method: "DELETE",
+      requiresAuth: true,
+    }),
 };

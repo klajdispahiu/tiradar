@@ -21,6 +21,17 @@ export default function RootLayout() {
             headerShadowVisible: false,
           }}
         />
+        <Stack.Screen
+          name="report/[id]"
+          options={{
+            headerShown: true,
+            title: "Report Details",
+            headerBackTitle: "Map",
+            headerStyle: { backgroundColor: Colors.surface },
+            headerTintColor: Colors.text,
+            headerShadowVisible: false,
+          }}
+        />
       </Stack>
     </AuthProvider>
   );
