@@ -3,7 +3,27 @@ from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
 from rest_framework import serializers
 
-from apps.reports.models import Neighborhood, Report, ReportCategory
+from apps.reports.models import Neighborhood, Report, ReportCategory, ReportPhoto
+
+MAX_PHOTO_SIZE_BYTES = 8 * 1024 * 1024  # 8 MB
+
+
+class ReportPhotoSerializer(serializers.ModelSerializer):
+    url = serializers.ImageField(source="image", read_only=True)
+    uploaded_by_username = serializers.CharField(
+        source="uploaded_by.username", read_only=True, default=None
+    )
+
+    class Meta:
+        model = ReportPhoto
+        fields = ("id", "url", "image", "uploaded_by_username", "created_at")
+        read_only_fields = ("id", "url", "uploaded_by_username", "created_at")
+        extra_kwargs = {"image": {"write_only": True}}
+
+    def validate_image(self, image):
+        if image.size > MAX_PHOTO_SIZE_BYTES:
+            raise serializers.ValidationError("Image must be 8 MB or smaller.")
+        return image
 
 
 class ReportCategorySerializer(serializers.ModelSerializer):
@@ -54,6 +74,7 @@ class ReportSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
+    photos = ReportPhotoSerializer(many=True, read_only=True)
 
     latitude = serializers.FloatField(min_value=-90.0, max_value=90.0)
     longitude = serializers.FloatField(min_value=-180.0, max_value=180.0)
@@ -82,6 +103,7 @@ class ReportSerializer(serializers.ModelSerializer):
             "is_fresh",
             "expires_at",
             "last_confirmed_at",
+            "photos",
             "created_at",
             "updated_at",
         )
@@ -97,6 +119,7 @@ class ReportSerializer(serializers.ModelSerializer):
             "is_fresh",
             "expires_at",
             "last_confirmed_at",
+            "photos",
             "created_at",
             "updated_at",
         )

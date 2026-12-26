@@ -76,6 +76,13 @@ export interface MapReportQueryParams {
   include_resolved?: boolean;
 }
 
+export interface ReportPhoto {
+  id: string;
+  url: string;
+  uploaded_by_username: string | null;
+  created_at: string;
+}
+
 export interface ReportDetail {
   id: string;
   reporter_username: string;
@@ -97,6 +104,7 @@ export interface ReportDetail {
   last_confirmed_at: string | null;
   created_at: string;
   updated_at: string;
+  photos?: ReportPhoto[];
 }
 
 export type ReportSeverity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";

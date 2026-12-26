@@ -163,3 +163,43 @@ def test_map_endpoint_rejects_invalid_coordinates_and_radius(api_client, seeded_
     assert api_client.get(url, {"lat": 120.0, "lon": 19.8187}).status_code == 400
     # Radius exceeding our 20km cap
     assert api_client.get(url, {"lat": 41.3275, "lon": 19.8187, "radius": 999999}).status_code == 400
+
+@pytest.mark.django_db
+def test_only_owner_can_upload_report_photo(
+    api_client, seeded_tirana, reporter, other_user, settings, tmp_path
+):
+    from io import BytesIO
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from PIL import Image
+
+    settings.MEDIA_ROOT = tmp_path
+
+    category = ReportCategory.objects.get(slug="road-hazard")
+    report = Report.objects.create(
+        reporter=reporter,
+        category=category,
+        title="Cracked pavement",
+        location=Point(19.8147, 41.3200, srid=4326),
+    )
+
+    def make_test_image():
+        buf = BytesIO()
+        Image.new("RGB", (12, 12), color="teal").save(buf, format="JPEG")
+        return SimpleUploadedFile("test.jpg", buf.getvalue(), content_type="image/jpeg")
+
+    upload_url = reverse("report-upload-photo", args=[report.id])
+
+    # Non-owner must be blocked with 403
+    api_client.force_authenticate(user=other_user)
+    denied = api_client.post(upload_url, {"image": make_test_image()}, format="multipart")
+    assert denied.status_code == 403
+
+    # Original reporter can upload and see the photo inside report detail
+    api_client.force_authenticate(user=reporter)
+    allowed = api_client.post(upload_url, {"image": make_test_image()}, format="multipart")
+    assert allowed.status_code == 201
+    assert "url" in allowed.data
+
+    detail = api_client.get(reverse("report-detail", args=[report.id]))
+    assert detail.status_code == 200
+    assert len(detail.data["photos"]) == 1

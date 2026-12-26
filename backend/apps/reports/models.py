@@ -179,3 +179,27 @@ class Report(models.Model):
 
     def __str__(self) -> str:
         return f"[{self.status}] {self.title}"
+
+class ReportPhoto(models.Model):
+    """Photo evidence attached to a civic report."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    report = models.ForeignKey(
+        Report,
+        on_delete=models.CASCADE,
+        related_name="photos",
+    )
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="uploaded_report_photos",
+    )
+    image = models.ImageField(upload_to="reports/%Y/%m/")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"Photo {self.id} for {self.report_id}"

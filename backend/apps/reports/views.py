@@ -4,9 +4,12 @@ from django.contrib.gis.measure import D
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import generics, viewsets
+from rest_framework import generics, status, viewsets
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
+from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.response import Response
 
 from apps.reports.models import Neighborhood, Report, ReportCategory
 from apps.reports.permissions import IsReporterOrReadOnly
@@ -15,6 +18,7 @@ from apps.reports.serializers import (
     NeighborhoodSerializer,
     ReportCategorySerializer,
     ReportSerializer,
+    ReportPhotoSerializer,
 )
 
 DEFAULT_RADIUS_METERS = 2000
@@ -54,6 +58,7 @@ class ReportViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = (
             Report.objects.select_related("category", "neighborhood", "reporter")
+            .prefetch_related("photos__uploaded_by")
             .exclude(status=Report.Status.PENDING_REVIEW)
         )
 
@@ -74,6 +79,22 @@ class ReportViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         # Always bind reporter from the verified JWT user, never from request JSON
         serializer.save(reporter=self.request.user)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="photos",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def upload_photo(self, request, pk=None):
+        report = self.get_object()
+        serializer = ReportPhotoSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save(report=report, uploaded_by=request.user)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 @extend_schema(

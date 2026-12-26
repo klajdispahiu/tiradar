@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Text,
   View,
+  Image,
 } from "react-native";
 import MapView, { Marker } from "react-native-maps";
 
@@ -18,6 +19,7 @@ import { Colors, Radius, Spacing } from "../../constants/theme";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/apiClient";
 import type { ReportDetail } from "../../types/api";
+import { API_BASE_URL } from "../../config/env"; 
 
 function getStatusColors(status: string): { bg: string; text: string } {
   switch (status) {
@@ -63,6 +65,27 @@ function formatTimestamp(isoDate: string): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function resolveMediaUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return null;
+  }
+
+  const base = API_BASE_URL.replace(/\/+$/, "");
+
+  // Relative path like /media/reports/...
+  if (rawUrl.startsWith("/")) {
+    return `${base}${rawUrl}`;
+  }
+
+  // Full URL pointing to a local host or http:// behind an https:// tunnel
+  const mediaIndex = rawUrl.indexOf("/media/");
+  if (mediaIndex !== -1) {
+    return `${base}${rawUrl.slice(mediaIndex)}`;
+  }
+
+  return rawUrl;
 }
 
 export default function ReportDetailScreen() {
@@ -201,6 +224,74 @@ export default function ReportDetailScreen() {
             </Text>
           </View>
         </View>
+
+        {/* Photo Gallery */}
+      {report.photos && report.photos.length > 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>
+            {report.photos.length === 1
+              ? "Photo Evidence"
+              : `Photos (${report.photos.length})`}
+          </Text>
+          {report.photos.length === 1 ? (
+            report.photos.map((photo) => {
+              const resolvedUrl = resolveMediaUrl(photo?.url);
+              if (!resolvedUrl) {
+                console.warn("[Photo Missing URL]", photo);
+                return (
+                  <Text key={photo.id} style={styles.promptNote}>
+                    Photo record exists, but no image URL was returned.
+                  </Text>
+                );
+              }
+              return (
+                <Image
+                  key={photo.id}
+                  source={{ uri: resolvedUrl }}
+                  style={styles.singlePhoto}
+                  resizeMode="cover"
+                  onError={(e) =>
+                    console.warn("[Photo Load Error]", {
+                      rawUrl: photo.url,
+                      resolvedUrl,
+                      error: e.nativeEvent.error,
+                    })
+                  }
+                />
+              );
+            })
+          ) : (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.photoGalleryRow}
+            >
+              {report.photos.map((photo) => {
+                const resolvedUrl = resolveMediaUrl(photo?.url);
+                if (!resolvedUrl) {
+                  console.warn("[Photo Missing URL]", photo);
+                  return null;
+                }
+                return (
+                  <Image
+                    key={photo.id}
+                    source={{ uri: resolvedUrl }}
+                    style={styles.galleryPhoto}
+                    resizeMode="cover"
+                    onError={(e) =>
+                      console.warn("[Photo Load Error]", {
+                        rawUrl: photo.url,
+                        resolvedUrl,
+                        error: e.nativeEvent.error,
+                      })
+                    }
+                  />
+                );
+              })}
+            </ScrollView>
+          )}
+        </View>
+      ) : null}
 
         <Text style={styles.title}>{report.title}</Text>
 
@@ -537,5 +628,20 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 14,
     fontWeight: "700",
+  },
+  singlePhoto: {
+    width: "100%",
+    height: 220,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.background,
+  },
+  photoGalleryRow: {
+    gap: Spacing.sm,
+  },
+  galleryPhoto: {
+    width: 240,
+    height: 190,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.background,
   },
 });

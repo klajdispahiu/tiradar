@@ -13,9 +13,11 @@ import {
   Text,
   TextInput,
   View,
+  Image,
 } from "react-native";
 import MapView, { type MapPressEvent, Marker } from "react-native-maps";
 
+import * as ImagePicker from "expo-image-picker";
 import { Colors, Radius, Spacing } from "../../constants/theme";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/apiClient";
@@ -70,6 +72,8 @@ export default function CreateReportScreen() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [addressLabel, setAddressLabel] = useState("");
+  const [selectedPhoto, setSelectedPhoto] =
+  useState<ImagePicker.ImagePickerAsset | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +162,44 @@ export default function CreateReportScreen() {
     setCoords(event.nativeEvent.coordinate);
   };
 
+  const handlePickFromLibrary = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        "Photo access needed",
+        "Allow photo library access in iOS Settings to attach an existing photo."
+      );
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.7,
+    });
+    if (!result.canceled && result.assets[0]) {
+      setSelectedPhoto(result.assets[0]);
+    }
+  };
+
+  const handleTakePhoto = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        "Camera access needed",
+        "Allow camera access in iOS Settings to snap a live photo of the issue."
+      );
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ["images"],
+      quality: 0.7,
+    });
+    if (!result.canceled && result.assets[0]) {
+      setSelectedPhoto(result.assets[0]);
+    }
+  };
+
   const handleSubmit = async () => {
     setError(null);
 
@@ -183,6 +225,25 @@ export default function CreateReportScreen() {
         longitude: Number(coords.longitude.toFixed(6)),
         severity,
       });
+
+    if (selectedPhoto) {
+        try {
+          await api.uploadReportPhoto(created.id, selectedPhoto);
+        } catch (uploadErr) {
+          Alert.alert(
+            "Report saved without photo",
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : "The photo could not be uploaded, but your report is live."
+          );
+        }
+      }
+
+      setTitle("");
+      setDescription("");
+      setAddressLabel("");
+      setSeverity("MEDIUM");
+      setSelectedPhoto(null);
 
       setTitle("");
       setDescription("");
@@ -421,6 +482,38 @@ export default function CreateReportScreen() {
           />
         </View>
 
+        {/* 5. Optional photo evidence */}
+        <View style={styles.section}>
+          <Text style={styles.label}>Photo Evidence (optional)</Text>
+          {selectedPhoto ? (
+            <View style={styles.photoPreviewWrap}>
+              <Image
+                source={{ uri: selectedPhoto.uri }}
+                style={styles.photoPreview}
+                resizeMode="cover"
+              />
+              <Pressable
+                style={styles.removePhotoBtn}
+                onPress={() => setSelectedPhoto(null)}
+                accessibilityLabel="Remove selected photo"
+              >
+                <Ionicons name="close" size={16} color="#FFFFFF" />
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.photoButtonsRow}>
+              <Pressable style={styles.photoBtn} onPress={handleTakePhoto}>
+                <Ionicons name="camera-outline" size={18} color={Colors.primary} />
+                <Text style={styles.photoBtnText}>Take Photo</Text>
+              </Pressable>
+              <Pressable style={styles.photoBtn} onPress={handlePickFromLibrary}>
+                <Ionicons name="image-outline" size={18} color={Colors.primary} />
+                <Text style={styles.photoBtnText}>Choose Photo</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+
         {error ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{error}</Text>
@@ -441,10 +534,6 @@ export default function CreateReportScreen() {
             <Text style={styles.submitButtonText}>Publish Report</Text>
           )}
         </Pressable>
-
-        <Text style={styles.photoNote}>
-          Camera & gallery photo upload comes next in Milestone 4.2.
-        </Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -662,5 +751,50 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Colors.textMuted,
     textAlign: "center",
+  },
+
+  photoButtonsRow: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+  },
+  photoBtn: {
+    flex: 1,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderStyle: "dashed",
+    borderRadius: Radius.md,
+    paddingVertical: 14,
+  },
+  photoBtnText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: Colors.primary,
+  },
+  photoPreviewWrap: {
+    position: "relative",
+    borderRadius: Radius.md,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  photoPreview: {
+    width: "100%",
+    height: 200,
+  },
+  removePhotoBtn: {
+    position: "absolute",
+    top: Spacing.sm,
+    right: Spacing.sm,
+    width: 28,
+    height: 28,
+    borderRadius: Radius.pill,
+    backgroundColor: "rgba(15, 23, 42, 0.72)",
+    justifyContent: "center",
+    alignItems: "center",
   },
 });

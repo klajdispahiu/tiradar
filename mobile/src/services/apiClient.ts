@@ -1,8 +1,7 @@
 import { API_BASE_URL } from "../config/env";
 import type {
-  CreateReportPayload,
-  ReportDetail,
   AuthTokens,
+  CreateReportPayload,
   CurrentUser,
   HealthPayload,
   LoginPayload,
@@ -11,10 +10,13 @@ import type {
   Neighborhood,
   RegisterPayload,
   ReportCategory,
+  ReportDetail,
+  ReportPhoto,
 } from "../types/api";
 import { tokenStorage } from "./tokenStorage";
 
 const REQUEST_TIMEOUT_MS = 10000;
+const UPLOAD_TIMEOUT_MS = 30000;
 
 export class ApiError extends Error {
   status: number;
@@ -100,8 +102,63 @@ async function refreshAccessToken(): Promise<string | null> {
   return activeRefreshPromise;
 }
 
+// React Native's XHR uses the native multipart uploader and accepts { uri, name, type }
+function sendFormDataXhr(
+  path: string,
+  formData: FormData,
+  options: {
+    method: string;
+    headers: Record<string, string>;
+    timeoutMs: number;
+  }
+): Promise<{ status: number; data: unknown }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(options.method, `${API_BASE_URL}${path}`);
+    xhr.timeout = options.timeoutMs;
+
+    for (const [key, value] of Object.entries(options.headers)) {
+      xhr.setRequestHeader(key, value);
+    }
+
+    xhr.onload = () => {
+      const contentType = xhr.getResponseHeader("content-type") ?? "";
+      let data: unknown = xhr.responseText;
+      if (xhr.status !== 204 && contentType.includes("application/json")) {
+        try {
+          data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+        } catch {
+          data = xhr.responseText;
+        }
+      }
+      resolve({ status: xhr.status, data });
+    };
+
+    xhr.onerror = () => {
+      reject(
+        new ApiError(
+          0,
+          `Network error uploading to ${API_BASE_URL}${path}. Check Wi-Fi and Docker.`
+        )
+      );
+    };
+
+    xhr.ontimeout = () => {
+      reject(
+        new ApiError(
+          0,
+          `Timed out uploading to ${API_BASE_URL}. Check Wi-Fi, IP address, and Docker.`
+        )
+      );
+    };
+
+    xhr.send(formData);
+  });
+}
+
 interface RequestOptions extends RequestInit {
   requiresAuth?: boolean;
+  timeoutMs?: number;
 }
 
 export async function apiRequest<T>(
@@ -109,11 +166,21 @@ export async function apiRequest<T>(
   options: RequestOptions = {},
   isRetry = false
 ): Promise<T> {
-  const { requiresAuth = false, headers, ...fetchOptions } = options;
+  const {
+    requiresAuth = false,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    headers,
+    ...fetchOptions
+  } = options;
+
+  const isFormData =
+    typeof FormData !== "undefined" && fetchOptions.body instanceof FormData;
 
   const requestHeaders: Record<string, string> = {
     Accept: "application/json",
-    ...(fetchOptions.body ? { "Content-Type": "application/json" } : {}),
+    ...(fetchOptions.body && !isFormData
+      ? { "Content-Type": "application/json" }
+      : {}),
     ...(headers as Record<string, string> | undefined),
   };
 
@@ -124,8 +191,54 @@ export async function apiRequest<T>(
     }
   }
 
+  // Use XMLHttpRequest for FormData uploads so iOS sends local file:// URIs natively
+  if (isFormData) {
+    try {
+      const result = await sendFormDataXhr(
+        path,
+        fetchOptions.body as FormData,
+        {
+          method: fetchOptions.method ?? "POST",
+          headers: requestHeaders,
+          timeoutMs,
+        }
+      );
+
+      if (result.status === 401 && requiresAuth && !isRetry) {
+        const newAccessToken = await refreshAccessToken();
+        if (newAccessToken) {
+          return apiRequest<T>(path, options, true);
+        }
+        throw new ApiError(401, "Your session expired. Please sign in again.");
+      }
+
+      if (result.status === 204) {
+        return undefined as T;
+      }
+
+      if (result.status < 200 || result.status >= 300) {
+        throw new ApiError(
+          result.status,
+          extractErrorMessage(result.data, result.status),
+          result.data
+        );
+      }
+
+      return result.data as T;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      console.warn("[API Upload Error]", { path, error });
+      if (error instanceof Error && error.message) {
+        throw new ApiError(0, `Upload error on ${path}: ${error.message}`);
+      }
+      throw new ApiError(0, `Could not upload to ${API_BASE_URL}${path}.`);
+    }
+  }
+
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -165,11 +278,15 @@ export async function apiRequest<T>(
     if (error instanceof ApiError) {
       throw error;
     }
+    console.warn("[API Error]", { path, isFormData, error });
     if (error instanceof Error && error.name === "AbortError") {
       throw new ApiError(
         0,
         `Timed out reaching ${API_BASE_URL}. Check Wi-Fi, IP address, and Docker.`
       );
+    }
+    if (error instanceof Error && error.message) {
+      throw new ApiError(0, `Network error on ${path}: ${error.message}`);
     }
     throw new ApiError(
       0,
@@ -202,7 +319,7 @@ export const api = {
       requiresAuth: true,
     }),
 
-    getMapReports: (params: MapReportQueryParams = {}) => {
+  getMapReports: (params: MapReportQueryParams = {}) => {
     const query = Object.entries(params)
       .filter(([, value]) => value !== undefined && value !== "")
       .map(
@@ -223,10 +340,35 @@ export const api = {
       requiresAuth: true,
     }),
 
-    createReport: (payload: CreateReportPayload) =>
+  createReport: (payload: CreateReportPayload) =>
     apiRequest<ReportDetail>("/api/reports/", {
       method: "POST",
       body: JSON.stringify(payload),
       requiresAuth: true,
     }),
+
+  uploadReportPhoto: (
+    reportId: string,
+    photo: { uri: string; fileName?: string | null; mimeType?: string | null }
+  ) => {
+    const formData = new FormData();
+    const name = photo.fileName || `tiradar-${Date.now()}.jpg`;
+    const type = photo.mimeType || "image/jpeg";
+
+    formData.append("image", {
+      uri: photo.uri,
+      name,
+      type,
+    } as unknown as Blob);
+
+    return apiRequest<ReportPhoto>(
+      `/api/reports/${encodeURIComponent(reportId)}/photos/`,
+      {
+        method: "POST",
+        body: formData,
+        requiresAuth: true,
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+      }
+    );
+  },
 };
