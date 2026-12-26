@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "../config/env";
 import type {
+  CreateReportPayload,
   ReportDetail,
   AuthTokens,
   CurrentUser,
@@ -219,6 +220,13 @@ export const api = {
   deleteReport: (id: string) =>
     apiRequest<void>(`/api/reports/${encodeURIComponent(id)}/`, {
       method: "DELETE",
+      requiresAuth: true,
+    }),
+
+    createReport: (payload: CreateReportPayload) =>
+    apiRequest<ReportDetail>("/api/reports/", {
+      method: "POST",
+      body: JSON.stringify(payload),
       requiresAuth: true,
     }),
 };

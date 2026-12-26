@@ -98,3 +98,15 @@ export interface ReportDetail {
   created_at: string;
   updated_at: string;
 }
+
+export type ReportSeverity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+
+export interface CreateReportPayload {
+  category_slug: string;
+  title: string;
+  description?: string;
+  latitude: number;
+  longitude: number;
+  address_label?: string;
+  severity: ReportSeverity;
+}
